@@ -1,13 +1,18 @@
 {
   "name": "gtr-glory-management",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "GTR GLORY MANAGEMENT dashboard",
+  "description": "GTR GLORY MANAGEMENT dashboard with authenticated PostgreSQL API",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
   }
 }
