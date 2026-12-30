@@ -22,35 +22,61 @@ footer{text-align:center;color:#74809e;padding:30px 10px;font-size:12px}
 <header><div class="brand">GTR <span>GLORY</span> MANAGEMENT</div><div class="pill">● SECURE MANAGEMENT</div></header>
 <main>
 <section class="welcome"><div class="muted">CONTROL CENTER</div><h1>Management Dashboard</h1><div class="muted">Secure server-backed service management.</div></section>
-<section class="card" id="loginPanel" style="max-width:440px;margin:24px auto">
-<h2 style="margin-top:0">Admin Login</h2>
-<form class="form" id="loginForm" style="flex-direction:column">
-<input id="username" autocomplete="username" placeholder="Admin username" maxlength="80" required>
-<input id="password" type="password" autocomplete="current-password" placeholder="Admin password" required>
-<button type="submit">Sign in securely</button>
-</form><div class="muted" id="loginMessage" role="status"></div>
-</section>
-<section id="dashboard" hidden>
 <section class="stats">
 <div class="card"><div class="muted">TOTAL SERVICES</div><div class="stat" id="total">0</div></div>
 <div class="card"><div class="muted">ACTIVE</div><div class="stat" id="active">0</div></div>
 <div class="card"><div class="muted">PAUSED</div><div class="stat" id="paused">0</div></div>
 </section>
 <section class="card">
-<div class="toolbar"><div><b>Services & Bots</b><div class="muted">Stored in PostgreSQL</div></div><div style="display:flex;gap:8px"><button class="secondary" id="export">Export JSON</button><button class="danger" id="logout">Sign out</button></div></div>
+<div class="toolbar"><div><b>Services & Bots</b><div class="muted">Saved in this browser</div></div><div style="display:flex;gap:8px"><button class="secondary" id="import">Import JSON</button><button class="secondary" id="export">Export JSON</button><button class="danger" id="clear">Clear all</button></div></div>
 <form class="form" id="addForm"><input id="serviceName" placeholder="Enter service or bot name" maxlength="60" required><button type="submit">+ Add service</button></form>
-<div class="muted" id="dashboardMessage" role="status"></div><div class="items" id="items"><div class="empty">Loading services…</div></div>
-</section></section></main><footer>GTR GLORY MANAGEMENT · Independent management project</footer>
+<div class="muted" id="dashboardMessage" role="status"></div><div class="items" id="items"><div class="empty">No services added yet.</div></div>
+<input id="importFile" type="file" accept="application/json" hidden>
+<p class="muted" style="font-size:12px;margin-top:18px">Note: data is saved in this browser only. It is not shared across devices or users.</p>
+</section></main><footer>GTR GLORY MANAGEMENT · Independent management project</footer>
 <script>
-const $=id=>document.getElementById(id);let token=localStorage.getItem("gtr-management-token")||"",items=[];
-async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(token)headers.Authorization="Bearer "+token;const response=await fetch(path,{...options,headers});const data=await response.json().catch(()=>({error:"Unexpected server response."}));if(!response.ok)throw new Error(data.error||"Request failed.");return data}
-function message(id,text){$(id).textContent=text||""}
-function showDashboard(show){$("loginPanel").hidden=show;$("dashboard").hidden=!show}
-function render(){$("total").textContent=items.length;$("active").textContent=items.filter(x=>x.active).length;$("paused").textContent=items.filter(x=>!x.active).length;const root=$("items");root.innerHTML="";if(!items.length){root.innerHTML='<div class="empty">No services added yet.</div>';return}items.forEach(x=>{const el=document.createElement("div");el.className="card item";const info=document.createElement("div"),name=document.createElement("strong"),status=document.createElement("div");name.textContent=x.name;status.className="status";status.textContent=x.active?"● ACTIVE":"● PAUSED";info.append(name,status);const actions=document.createElement("div");actions.style.display="flex";actions.style.gap="8px";const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=x.active?"Pause":"Activate";toggle.onclick=async()=>{try{await api("/api/services/"+x.id,{method:"PATCH",body:JSON.stringify({active:!x.active})});await load()}catch(e){message("dashboardMessage",e.message)}};const del=document.createElement("button");del.className="danger";del.textContent="Delete";del.onclick=async()=>{if(!confirm("Delete "+x.name+"?"))return;try{await api("/api/services/"+x.id,{method:"DELETE"});await load()}catch(e){message("dashboardMessage",e.message)}};actions.append(toggle,del);el.append(info,actions);root.append(el)})}
-async function load(){const data=await api("/api/services");items=data.services;render();message("dashboardMessage","")}
-$("loginForm").addEventListener("submit",async e=>{e.preventDefault();message("loginMessage","Signing in…");try{const data=await api("/api/login",{method:"POST",body:JSON.stringify({username:$("username").value.trim(),password:$("password").value})});token=data.token;localStorage.setItem("gtr-management-token",token);$("password").value="";showDashboard(true);await load()}catch(err){message("loginMessage",err.message)}});
-$("addForm").addEventListener("submit",async e=>{e.preventDefault();const name=$("serviceName").value.trim();if(!name)return;try{await api("/api/services",{method:"POST",body:JSON.stringify({name})});$("serviceName").value="";await load()}catch(err){message("dashboardMessage",err.message)}});
-$("logout").onclick=()=>{token="";localStorage.removeItem("gtr-management-token");items=[];showDashboard(false);message("loginMessage","Signed out.")};
-$("export").onclick=()=>{const blob=new Blob([JSON.stringify(items,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="gtr-glory-services.json";a.click();URL.revokeObjectURL(a.href)};
-async function start(){if(!token){showDashboard(false);return}try{showDashboard(true);await load()}catch(e){token="";localStorage.removeItem("gtr-management-token");showDashboard(false);message("loginMessage",e.message)}}start();
+const $=id=>document.getElementById(id);
+const STORAGE_KEY="gtr-glory-management-services-v1";
+let items=[];
+function save(){localStorage.setItem(STORAGE_KEY,JSON.stringify(items));render()}
+function message(t){$("dashboardMessage").textContent=t||""}
+function render(){
+ $("total").textContent=items.length;
+ $("active").textContent=items.filter(x=>x.active).length;
+ $("paused").textContent=items.filter(x=>!x.active).length;
+ const root=$("items");root.innerHTML="";
+ if(!items.length){root.innerHTML='<div class="empty">No services added yet. Add your first service above.</div>';return}
+ items.forEach((x,i)=>{
+  const el=document.createElement("div");el.className="card item";
+  const info=document.createElement("div"),name=document.createElement("strong"),status=document.createElement("div");
+  name.textContent=x.name;status.className="status";status.textContent=x.active?"● ACTIVE":"● PAUSED";info.append(name,status);
+  const actions=document.createElement("div");actions.style.display="flex";actions.style.gap="8px";
+  const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=x.active?"Pause":"Activate";
+  toggle.onclick=()=>{items[i].active=!items[i].active;save();message("Service status updated.")};
+  const del=document.createElement("button");del.className="danger";del.textContent="Delete";
+  del.onclick=()=>{if(!confirm("Delete "+x.name+"?"))return;items.splice(i,1);save();message("Service deleted.")};
+  actions.append(toggle,del);el.append(info,actions);root.append(el);
+ });
+}
+$("addForm").addEventListener("submit",e=>{
+ e.preventDefault();const name=$("serviceName").value.trim();
+ if(!name)return;if(items.some(x=>x.name.toLowerCase()===name.toLowerCase())){message("A service with this name already exists.");return}
+ items.unshift({id:Date.now(),name,active:true,createdAt:new Date().toISOString()});
+ $("serviceName").value="";save();message("Service added and saved in this browser.");
+});
+$("export").onclick=()=>{
+ const blob=new Blob([JSON.stringify(items,null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="gtr-glory-services.json";a.click();URL.revokeObjectURL(url);
+};
+$("import").onclick=()=>$("importFile").click();
+$("importFile").addEventListener("change",async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{const data=JSON.parse(await file.text());if(!Array.isArray(data)||data.some(x=>!x||typeof x.name!=="string"||typeof x.active!=="boolean"))throw new Error("Invalid backup format.");
+ items=data.map(x=>({id:Number(x.id)||Date.now()+Math.random(),name:x.name.slice(0,60),active:x.active,createdAt:x.createdAt||new Date().toISOString()}));
+ save();message("Backup imported successfully.");
+ }catch(err){message("Import failed: "+err.message)}finally{e.target.value=""}
+});
+$("clear").onclick=()=>{if(!confirm("Delete all saved services from this browser?"))return;items=[];save();message("All services cleared.")};
+try{const stored=JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]");if(Array.isArray(stored))items=stored.filter(x=>x&&typeof x.name==="string"&&typeof x.active==="boolean")}catch{items=[]}
+render();
 </script></body></html>
