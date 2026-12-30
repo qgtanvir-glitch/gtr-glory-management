@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b16"><title>GTR GLORY MANAGEMENT</title>
+<style>
+:root{color-scheme:dark;--bg:#090b16;--panel:#12172a;--line:#252d48;--muted:#9aa5c1;--cyan:#52e2df;--violet:#9b83ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#22204b 0,transparent 35%),var(--bg);color:#f5f7ff;font:15px system-ui,Arial,sans-serif}
+header{padding:22px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;background:#090b16eF;backdrop-filter:blur(12px)}
+.brand{font-weight:850;letter-spacing:.5px}.brand span{color:var(--cyan)}.pill{font-size:12px;border:1px solid #28615f;color:var(--cyan);padding:6px 10px;border-radius:30px}
+main{max-width:1050px;margin:auto;padding:24px 16px}.welcome h1{font-size:clamp(25px,5vw,38px);margin:0 0 6px}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0}
+.card{background:linear-gradient(145deg,#171d34,#101426);border:1px solid var(--line);border-radius:17px;padding:18px}.stat{font-size:28px;font-weight:800;margin-top:7px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin:18px 0}
+button,input{font:inherit}button{background:linear-gradient(110deg,#6552d9,#277f9c);color:white;border:0;border-radius:10px;padding:11px 15px;font-weight:700;cursor:pointer}
+button.secondary{background:#202944;border:1px solid var(--line)}button.danger{background:#51253a}
+input{background:#0c1122;color:white;border:1px solid var(--line);border-radius:10px;padding:11px;min-width:0;flex:1}
+.form{display:flex;gap:9px;margin:12px 0}.items{display:grid;gap:10px}.item{display:flex;justify-content:space-between;align-items:center;gap:12px}.item strong{display:block}.status{font-size:12px;color:var(--cyan);margin-top:4px}.empty{text-align:center;padding:28px;color:var(--muted)}
+footer{text-align:center;color:#74809e;padding:30px 10px;font-size:12px}
+@media(max-width:560px){.stats{grid-template-columns:1fr 1fr}.stats .card:last-child{grid-column:1/-1}.item{align-items:flex-start;flex-direction:column}.form{flex-wrap:wrap}input{flex-basis:100%}}
+</style></head>
+<body>
+<header><div class="brand">GTR <span>GLORY</span> MANAGEMENT</div><div class="pill">● SYSTEM ONLINE</div></header>
+<main>
+<section class="welcome"><div class="muted">CONTROL CENTER</div><h1>Management Dashboard</h1><div class="muted">Manage your services and monitor the workspace.</div></section>
+<section class="stats"><div class="card"><div class="muted">TOTAL SERVICES</div><div class="stat" id="total">0</div></div><div class="card"><div class="muted">ACTIVE</div><div class="stat" id="active">0</div></div><div class="card"><div class="muted">PAUSED</div><div class="stat" id="paused">0</div></div></section>
+<section class="card"><div class="toolbar"><div><b>Services & Bots</b><div class="muted">Your management list</div></div><button class="secondary" id="export">Export JSON</button></div>
+<form class="form" id="addForm"><input id="serviceName" placeholder="Enter service or bot name" maxlength="60" required><button type="submit">+ Add service</button></form>
+<div class="items" id="items"><div class="empty">No services added yet.</div></div></section>
+</main><footer>GTR GLORY MANAGEMENT · Independent management project</footer>
+<script>
+const key="gtr-glory-management-items-v1";let items=[];try{items=JSON.parse(localStorage.getItem(key)||"[]")}catch{}
+const $=id=>document.getElementById(id);function save(){localStorage.setItem(key,JSON.stringify(items));render()}
+function render(){$("total").textContent=items.length;$("active").textContent=items.filter(x=>x.active).length;$("paused").textContent=items.filter(x=>!x.active).length;const root=$("items");root.innerHTML="";if(!items.length){root.innerHTML='<div class="empty">No services added yet.</div>';return}items.forEach((x,i)=>{const el=document.createElement("div");el.className="card item";const info=document.createElement("div");const name=document.createElement("strong");name.textContent=x.name;const status=document.createElement("div");status.className="status";status.textContent=x.active?"● ACTIVE":"● PAUSED";info.append(name,status);const actions=document.createElement("div");actions.style.display="flex";actions.style.gap="8px";const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=x.active?"Pause":"Activate";toggle.onclick=()=>{items[i].active=!items[i].active;save()};const del=document.createElement("button");del.className="danger";del.textContent="Delete";del.onclick=()=>{if(confirm("Delete "+x.name+"?")){items.splice(i,1);save()}};actions.append(toggle,del);el.append(info,actions);root.append(el)})}
+$("addForm").addEventListener("submit",e=>{e.preventDefault();const name=$("serviceName").value.trim();if(!name)return;items.push({name,active:true,createdAt:new Date().toISOString()});$("serviceName").value="";save()});
+$("export").onclick=()=>{const blob=new Blob([JSON.stringify(items,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="gtr-glory-services.json";a.click();URL.revokeObjectURL(a.href)};render();
+</script></body></html>
