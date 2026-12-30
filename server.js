@@ -69,7 +69,7 @@ function requireAuth(req, res, next) {
 }
 
 app.get("/api/health", (_req, res) => {
-  res.status(dbReady ? 200 : 503).json({
+  res.status(200).json({
     status: dbReady ? "ok" : "not_ready",
     app: "GTR GLORY MANAGEMENT",
     database: dbReady ? "connected" : (DATABASE_URL ? "connecting_or_unavailable" : "not_configured"),
