@@ -175,7 +175,7 @@ $("importTab").onclick=()=>msg("launchMessage","Import এখনো চালু
   };
   function renderMyGuilds(){
     const map=new Map();
-    (window.launchRequests||[]).forEach(x=>{
+    (launchRequests||[]).forEach(x=>{
       const id=String(x.guild_id||"");if(!id)return;
       let g=map.get(id);
       if(!g){g={id:id,region:x.region,requests:0,bots:0,last:x.created_at,status:x.status};map.set(id,g);}
@@ -184,7 +184,7 @@ $("importTab").onclick=()=>msg("launchMessage","Import এখনো চালু
       if(new Date(x.created_at)>new Date(g.last)){g.last=x.created_at;g.region=x.region;g.status=x.status;}
     });
     const groups=Array.from(map.values()).sort((a,b)=>new Date(b.last)-new Date(a.last));
-    function row(g){return '<div class="hud-guild-row"><div><strong>Guild '+window.esc(g.id)+'</strong><small>'+window.esc(g.region)+' · '+g.bots+' confirmed bots · '+g.requests+' requests · '+new Date(g.last).toLocaleDateString()+'</small></div><div class="hud-guild-actions"><span class="hud-status">'+window.esc(g.status)+'</span><button type="button" class="secondary" onclick="useGuildId(\''+window.esc(g.id)+'\')">Open</button></div></div>';}
+    function row(g){return '<div class="hud-guild-row"><div><strong>Guild '+esc(g.id)+'</strong><small>'+esc(g.region)+' · '+g.bots+' confirmed bots · '+g.requests+' requests · '+new Date(g.last).toLocaleDateString()+'</small></div><div class="hud-guild-actions"><span class="hud-status">'+esc(g.status)+'</span><button type="button" class="secondary" onclick="useGuildId(\''+esc(g.id)+'\')">Open</button></div></div>';}
     const home=document.getElementById("homeGuildsList"),full=document.getElementById("guildsPageList");
     if(home)home.innerHTML=groups.length?groups.slice(0,3).map(row).join(""):'<div class="hud-empty">No guilds yet. Enter a Guild ID to start.</div>';
     if(full)full.innerHTML=groups.length?groups.map(row).join(""):'<div class="hud-empty">No guilds yet. Enter a Guild ID on Home and send a launch request.</div>';
@@ -192,7 +192,7 @@ $("importTab").onclick=()=>msg("launchMessage","Import এখনো চালু
     if(hc)hc.textContent=groups.length;if(gc)gc.textContent=groups.length;
   }
   function updateHudStats(){
-    const rows=window.launchRequests||[];
+    const rows=launchRequests||[];
     const success=rows.filter(x=>x.status==="success");
     const bots=success.reduce((n,x)=>n+Number(x.bot_count||0),0);
     const squad=document.getElementById("squadStat"),live=document.getElementById("liveBotStat"),hint=document.getElementById("liveBotHint");
@@ -205,25 +205,25 @@ $("importTab").onclick=()=>msg("launchMessage","Import এখনো চালু
   }
   window.loadLaunchHistory=async function(){
     try{
-      const d=await window.api("/api/launch-history");
+      const d=await api("/api/launch-history");
       window.launchRequests=Array.isArray(d.requests)?d.requests:[];
-      window.renderLaunchHistory();
+      renderLaunchHistory();
       renderMyGuilds();
       updateHudStats();
     }catch(e){
       const target=document.getElementById("launchHistoryRows");
-      if(target)target.innerHTML="<tr><td colspan='4'>"+window.esc(e.message)+"</td></tr>";
+      if(target)target.innerHTML="<tr><td colspan='4'>"+esc(e.message)+"</td></tr>";
     }
   };
   const oldHealth=window.health;
   window.health=async function(){
     try{
-      const h=await window.api("/api/health");
+      const h=await api("/api/health");
       providerConnected=!!h.guildApi;
       const status=document.getElementById("systemStatus");
       if(status)status.textContent=providerConnected?"LIVE SYNC":"API NOT CONNECTED";
-      window.creditPerBot=h.creditPerBot||10;
-      window.cost();
+      creditPerBot=h.creditPerBot||10;
+      cost();
       updateHudStats();
     }catch(e){const status=document.getElementById("systemStatus");if(status)status.textContent="SERVER CHECK FAILED";}
   };
@@ -233,14 +233,14 @@ $("importTab").onclick=()=>msg("launchMessage","Import এখনো চালু
       providerConnected=!!h.guildApi;
       const status=document.getElementById("systemStatus");
       if(status)status.textContent=providerConnected?"LIVE SYNC":"API NOT CONNECTED";
-      window.creditPerBot=h.creditPerBot||10;
-      window.cost();
+      creditPerBot=h.creditPerBot||10;
+      cost();
       updateHudStats();
     }catch(e){const status=document.getElementById("systemStatus");if(status)status.textContent="SERVER CHECK FAILED";}
   };
   window.cost=function(){
     const notice=document.getElementById("costNotice");
-    if(notice)notice.textContent="প্রতি Bot "+(window.creditPerBot||10)+" Credit · মোট "+Number(document.getElementById("botCount").value)*(window.creditPerBot||10)+" Credit"+(providerConnected?"":" · Provider API not connected; no credits will be deducted");
+    if(notice)notice.textContent="প্রতি Bot "+(creditPerBot||10)+" Credit · মোট "+Number(document.getElementById("botCount").value)*(creditPerBot||10)+" Credit"+(providerConnected?"":" · Provider API not connected; no credits will be deducted");
   };
   document.getElementById("importTab").onclick=function(){
     document.getElementById("createTab").classList.remove("active");
@@ -259,8 +259,9 @@ $("importTab").onclick=()=>msg("launchMessage","Import এখনো চালু
     document.getElementById("launchForm").classList.remove("hidden");
   };
   addPageShell();
+  document.getElementById("logoutBtn").addEventListener("click",function(){document.querySelector(".wrap > .top")?.classList.remove("hidden");});
   document.querySelector(".wrap > .top")?.classList.add("hidden");
-  if(window.token){window.showApp().then(()=>window.loadLaunchHistory());}
-  else{window.publicHealth();}
+  if(token){showApp().then(()=>loadLaunchHistory());}
+  else{publicHealth();}
 })();
 </script></body></html>
