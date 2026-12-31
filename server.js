@@ -15,12 +15,12 @@ const STARTING_CREDITS=Math.max(0,Number.parseInt(process.env.STARTING_CREDITS||
 app.disable("x-powered-by");app.use(express.json({limit:"100kb"}));app.use(express.static(path.join(__dirname,"public"),{index:false}));
 const pool=DATABASE_URL?new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==="disable"?false:{rejectUnauthorized:false},max:5,connectionTimeoutMillis:10000}):null;
 let dbReady=false;
-async function initDb(){if(!pool)return;await pool.query(\`
+async function initDb(){if(!pool)return;await pool.query(`
 CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,username VARCHAR(24) UNIQUE NOT NULL,password_hash TEXT NOT NULL,credits INTEGER NOT NULL DEFAULT 100 CHECK(credits>=0),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS credit_ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,amount INTEGER NOT NULL,reason VARCHAR(120) NOT NULL,balance_before INTEGER NOT NULL,balance_after INTEGER NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS credit_ledger_user_created_idx ON credit_ledger(user_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS launch_requests(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,guild_id VARCHAR(12) NOT NULL,region VARCHAR(3) NOT NULL,bot_count SMALLINT NOT NULL,status VARCHAR(20) NOT NULL,ticket TEXT,error_code VARCHAR(80),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-CREATE TABLE IF NOT EXISTS managed_services(id BIGSERIAL PRIMARY KEY,name VARCHAR(60) NOT NULL,active BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())\`);dbReady=true}
+CREATE TABLE IF NOT EXISTS managed_services(id BIGSERIAL PRIMARY KEY,name VARCHAR(60) NOT NULL,active BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);dbReady=true}
 function safeEqual(a,b){const x=Buffer.from(String(a??"")),y=Buffer.from(String(b??""));return x.length===y.length&&crypto.timingSafeEqual(x,y)}
 function sign(v){if(!SECRET)throw Error("SESSION_SECRET is not configured");return crypto.createHmac("sha256",SECRET).update(v).digest("hex")}
 function tokenFor(data){const body=Buffer.from(JSON.stringify({...data,exp:Date.now()+43200000})).toString("base64url");return body+"."+sign(body)}
