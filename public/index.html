@@ -89,179 +89,26 @@ function logout(){token="";localStorage.removeItem("gtr_user_token");$("appView"
 $("logoutBtn").onclick=logout;
 async function publicHealth(){try{const h=await fetch("/api/health").then(r=>r.json());$("systemStatus").textContent=h.database==="connected"?"SERVER ONLINE":"DATABASE OFFLINE";creditPerBot=h.creditPerBot||10;cost()}catch{$("systemStatus").textContent="SERVER CHECK FAILED"}}
 $("importTab").onclick=()=>msg("launchMessage","Import এখনো চালু করা হয়নি। Create ব্যবহার করুন।");$("createTab").onclick=()=>{$("createTab").classList.add("active");$("importTab").classList.remove("active");};document.querySelectorAll("[data-nav]").forEach(a=>a.addEventListener("click",()=>{document.querySelectorAll("[data-nav]").forEach(n=>n.classList.toggle("active",n===a));}));publicHealth();if(token)showApp();
-</script><div id="deployProgress" class="deploy-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deployProgressTitle"><div class="deploy-modal"><button type="button" id="closeDeployProgress" class="deploy-close" aria-label="Close">×</button><div class="deploy-orbit" id="deployOrbit"><span id="deployPercent">…</span></div><h2 id="deployProgressTitle">Squad Deployment</h2><p id="deployProgressText" class="muted">আপনার Request প্রস্তুত হচ্ছে…</p><div class="deploy-steps"><div class="deploy-step active" id="deployStepLink"><b>01</b><span>LINK</span><small>Request যাচাই</small></div><div class="deploy-step" id="deployStepProvider"><b>02</b><span>PROVIDER</span><small>API response</small></div><div class="deploy-step" id="deployStepResult"><b>03</b><span>RESULT</span><small>চূড়ান্ত অবস্থা</small></div></div><div class="deploy-bot-grid" id="deployBotGrid"><span>B1 · WAIT</span><span>B2 · WAIT</span><span>B3 · WAIT</span><span>B4 · WAIT</span><span>B5 · WAIT</span></div><div class="notice" id="deployResultNotice">Provider-এর বাস্তব response-এর অপেক্ষায়।</div><button type="button" id="deployDone" class="deploy-action hidden">Done</button></div></div><script>
-(function(){
-  let providerConnected=false;
-  let pagesReady=false;
-  function addPageShell(){
-    if(pagesReady)return;
-    pagesReady=true;
-    const app=document.getElementById("appView");
-    const top=app.querySelector(".top");
-    const stats=app.querySelector(".stats");
-    const deployCard=stats.nextElementSibling;
-    const layout=app.querySelector(".layout.two");
-    const activityPanel=document.getElementById("activityPanel");
-    const guildPanel=document.getElementById("guildPanel");
-    const nav=app.querySelector(".bottom-nav");
-    const helpCard=layout.nextElementSibling;
-    const supportCard=helpCard.nextElementSibling;
-    const home=document.createElement("section");
-    home.id="hudHome";home.className="hud-page";
-    home.append(stats,deployCard);
-    const activity=document.createElement("section");
-    activity.id="hudActivity";activity.className="hud-page hidden";
-    const guild=document.createElement("section");
-    guild.id="hudGuild";guild.className="hud-page hidden";
-    const historyCard=document.createElement("div");
-    historyCard.className="card";historyCard.id="historyCard";
-    Array.from(guildPanel.children).slice(2).forEach(node=>historyCard.append(node));
-    const homeGuild=document.createElement("div");
-    homeGuild.className="card";
-    homeGuild.innerHTML='<div class="hud-section-head"><h2>My Guilds <span class="hud-count" id="homeGuildCount">0</span></h2><button type="button" class="secondary" id="homeGuildRefresh">↻ Refresh</button></div><div id="homeGuildsList" class="hud-guild-list"><div class="hud-empty">No guilds yet. Enter a Guild ID to start.</div></div>';
-    home.append(homeGuild);
-    const guildList=document.createElement("div");
-    guildList.className="card";
-    guildList.innerHTML='<div class="hud-section-head"><h2>My Guilds <span class="hud-count" id="guildPageCount">0</span></h2><button type="button" class="secondary" id="guildPageRefresh">↻ Refresh</button></div><div id="guildsPageList" class="hud-guild-list"><div class="hud-empty">Loading your guilds…</div></div>';
-    const liveStats=document.createElement("div");
-    liveStats.className="hud-activity-stats";
-    liveStats.innerHTML='<div class="hud-metric"><small>TOTAL BOTS</small><strong id="activityTotalBots">0</strong><span>Confirmed successful launches</span></div><div class="hud-metric"><small>ONLINE</small><strong id="activityOnline">—</strong><span>Provider status unavailable</span></div><div class="hud-metric"><small>MATCHES</small><strong id="activityMatches">—</strong><span>Live telemetry unavailable</span></div><div class="hud-metric"><small>BOT GLORY</small><strong id="activityGlory">—</strong><span>Live telemetry unavailable</span></div>';
-    const account=document.createElement("div");
-    account.className="card";
-    account.innerHTML='<div class="hud-section-head"><h2>Account Activity</h2><button type="button" class="secondary" id="refreshAccountActivity">↻ Refresh</button></div><div class="hud-filter-row" id="botActivityFilters"><button type="button" class="active" data-activity-filter="all">All</button><button type="button" data-activity-filter="in_match">In Match</button><button type="button" data-activity-filter="searching">Searching</button><button type="button" data-activity-filter="online">Online</button><button type="button" data-activity-filter="paused">Paused</button></div><div class="field"><input id="botActivitySearch" type="search" placeholder="Search bot / UID / guild..." aria-label="Search bot, UID or guild"></div><div id="botActivityEmpty" class="hud-empty">Live bot activity is unavailable because the provider has not supplied an activity endpoint.</div>';
-    activity.append(liveStats,account,historyCard,activityPanel);
-    guild.append(guildList,guildPanel,helpCard,supportCard);
-    layout.remove();
-    const pages=document.createElement("div");
-    pages.className="hud-pages";pages.id="hudPages";
-    pages.append(home,activity,guild);
-    top.after(pages);
-    const theme=document.createElement("button");
-    theme.type="button";theme.id="themeToggle";theme.className="hud-theme-toggle";theme.title="Toggle theme";
-    const right=top.querySelector(".topright");
-    right.insertBefore(theme,right.firstChild);
-    const saved=localStorage.getItem("gtr_theme");
-    if(saved==="dark")document.documentElement.classList.remove("theme-light");
-    if(saved==="light")document.documentElement.classList.add("theme-light");
-    function syncTheme(){const light=document.documentElement.classList.contains("theme-light");theme.textContent=light?"☾":"☼";}
-    syncTheme();
-    theme.onclick=function(){document.documentElement.classList.toggle("theme-light");localStorage.setItem("gtr_theme",document.documentElement.classList.contains("theme-light")?"light":"dark");syncTheme();};
-    nav.querySelectorAll("[data-nav]").forEach(a=>{
-      a.href="#"+({home:"hudHome",activity:"hudActivity",guild:"hudGuild"}[a.dataset.nav]||"hudHome");
-      a.addEventListener("click",function(e){e.preventDefault();window.showHudPage(a.dataset.nav);});
-    });
-    document.getElementById("homeGuildRefresh").onclick=window.loadLaunchHistory;
-    document.getElementById("guildPageRefresh").onclick=window.loadLaunchHistory;
-    document.getElementById("refreshAccountActivity").onclick=window.loadLaunchHistory;
-    document.querySelectorAll("[data-activity-filter]").forEach(button=>button.addEventListener("click",function(){
-      document.querySelectorAll("[data-activity-filter]").forEach(b=>b.classList.toggle("active",b===button));
-      document.getElementById("botActivityEmpty").textContent="No provider activity records were returned for this filter.";
-    }));
-    document.getElementById("botActivitySearch").addEventListener("input",function(){
-      document.getElementById("botActivityEmpty").textContent=this.value.trim()?"No live bot records match this search; provider telemetry is unavailable.":"Live bot activity is unavailable because the provider has not supplied an activity endpoint.";
-    });
-    window.showHudPage("home");
-  }
-  window.showHudPage=function(page){
-    const map={home:"hudHome",activity:"hudActivity",guild:"hudGuild"};
-    Object.entries(map).forEach(([key,id])=>{const el=document.getElementById(id);if(el)el.classList.toggle("hidden",key!==page);});
-    document.querySelectorAll("[data-nav]").forEach(a=>a.classList.toggle("active",a.dataset.nav===page));
-    window.scrollTo({top:0,behavior:"smooth"});
-  };
-  window.useGuildId=function(id){
-    document.getElementById("guildId").value=id;
-    window.showHudPage("home");
-    setTimeout(()=>document.getElementById("guildId").scrollIntoView({behavior:"smooth",block:"center"}),100);
-  };
-  function renderMyGuilds(){
-    const map=new Map();
-    (launchRequests||[]).forEach(x=>{
-      const id=String(x.guild_id||"");if(!id)return;
-      let g=map.get(id);
-      if(!g){g={id:id,region:x.region,requests:0,bots:0,last:x.created_at,status:x.status};map.set(id,g);}
-      g.requests++;
-      if(x.status==="success")g.bots+=Number(x.bot_count||0);
-      if(new Date(x.created_at)>new Date(g.last)){g.last=x.created_at;g.region=x.region;g.status=x.status;}
-    });
-    const groups=Array.from(map.values()).sort((a,b)=>new Date(b.last)-new Date(a.last));
-    function row(g){return '<div class="hud-guild-row"><div><strong>Guild '+esc(g.id)+'</strong><small>'+esc(g.region)+' · '+g.bots+' confirmed bots · '+g.requests+' requests · '+new Date(g.last).toLocaleDateString()+'</small></div><div class="hud-guild-actions"><span class="hud-status">'+esc(g.status)+'</span><button type="button" class="secondary" onclick="useGuildId(\''+esc(g.id)+'\')">Open</button></div></div>';}
-    const home=document.getElementById("homeGuildsList"),full=document.getElementById("guildsPageList");
-    if(home)home.innerHTML=groups.length?groups.slice(0,3).map(row).join(""):'<div class="hud-empty">No guilds yet. Enter a Guild ID to start.</div>';
-    if(full)full.innerHTML=groups.length?groups.map(row).join(""):'<div class="hud-empty">No guilds yet. Enter a Guild ID on Home and send a launch request.</div>';
-    const hc=document.getElementById("homeGuildCount"),gc=document.getElementById("guildPageCount");
-    if(hc)hc.textContent=groups.length;if(gc)gc.textContent=groups.length;
-  }
-  function updateHudStats(){
-    const rows=launchRequests||[];
-    const success=rows.filter(x=>x.status==="success");
-    const bots=success.reduce((n,x)=>n+Number(x.bot_count||0),0);
-    const squad=document.getElementById("squadStat"),live=document.getElementById("liveBotStat"),hint=document.getElementById("liveBotHint");
-    if(squad)squad.textContent=success.length;
-    if(live)live.textContent="—";
-    if(hint)hint.textContent=providerConnected?"Provider has not returned live status":"Provider API not connected";
-    const total=document.getElementById("activityTotalBots"),online=document.getElementById("activityOnline");
-    const matches=document.getElementById("activityMatches"),glory=document.getElementById("activityGlory");
-    if(total)total.textContent=bots;if(online)online.textContent="—";if(matches)matches.textContent="—";if(glory)glory.textContent="—";
-  }
-  window.loadLaunchHistory=async function(){
-    try{
-      const d=await api("/api/launch-history");
-      window.launchRequests=Array.isArray(d.requests)?d.requests:[];
-      renderLaunchHistory();
-      renderMyGuilds();
-      updateHudStats();
-    }catch(e){
-      const target=document.getElementById("launchHistoryRows");
-      if(target)target.innerHTML="<tr><td colspan='4'>"+esc(e.message)+"</td></tr>";
-    }
-  };
-  const oldHealth=window.health;
-  window.health=async function(){
-    try{
-      const h=await api("/api/health");
-      providerConnected=!!h.guildApi;
-      const status=document.getElementById("systemStatus");
-      if(status)status.textContent=providerConnected?"LIVE SYNC":"API NOT CONNECTED";
-      creditPerBot=h.creditPerBot||10;
-      cost();
-      updateHudStats();
-    }catch(e){const status=document.getElementById("systemStatus");if(status)status.textContent="SERVER CHECK FAILED";}
-  };
-  window.publicHealth=async function(){
-    try{
-      const h=await fetch("/api/health").then(r=>r.json());
-      providerConnected=!!h.guildApi;
-      const status=document.getElementById("systemStatus");
-      if(status)status.textContent=providerConnected?"LIVE SYNC":"API NOT CONNECTED";
-      creditPerBot=h.creditPerBot||10;
-      cost();
-      updateHudStats();
-    }catch(e){const status=document.getElementById("systemStatus");if(status)status.textContent="SERVER CHECK FAILED";}
-  };
-  window.cost=function(){
-    const notice=document.getElementById("costNotice");
-    if(notice)notice.textContent="প্রতি Bot "+(creditPerBot||10)+" Credit · মোট "+Number(document.getElementById("botCount").value)*(creditPerBot||10)+" Credit"+(providerConnected?"":" · Provider API not connected; no credits will be deducted");
-  };
-  document.getElementById("importTab").onclick=function(){
-    document.getElementById("createTab").classList.remove("active");
-    document.getElementById("createTab").classList.add("secondary");
-    document.getElementById("importTab").classList.add("active");
-    document.getElementById("importTab").classList.remove("secondary");
-    document.getElementById("launchForm").classList.add("hidden");
-    document.getElementById("importPanel").classList.remove("hidden");
-  };
-  document.getElementById("createTab").onclick=function(){
-    document.getElementById("importTab").classList.remove("active");
-    document.getElementById("importTab").classList.add("secondary");
-    document.getElementById("createTab").classList.add("active");
-    document.getElementById("createTab").classList.remove("secondary");
-    document.getElementById("importPanel").classList.add("hidden");
-    document.getElementById("launchForm").classList.remove("hidden");
-  };
-  addPageShell();
-  document.getElementById("logoutBtn").addEventListener("click",function(){document.querySelector(".wrap > .top")?.classList.remove("hidden");});
-  document.querySelector(".wrap > .top")?.classList.add("hidden");
-  if(token){showApp().then(()=>loadLaunchHistory());}
-  else{publicHealth();}
-})();
+</script><div id="deployProgress" class="deploy-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deployProgressTitle"><div class="deploy-modal"><button type="button" id="closeDeployProgress" class="deploy-close" aria-label="Close">×</button><div class="deploy-modal-head"><div class="deploy-modal-icon">⚙</div><div style="min-width:0"><small>SQUAD DEPLOYMENT</small><h2 id="deployProgressTitle">Deploying your squad…</h2></div><span class="deploy-timer" id="deployTimer">◷ 00:00</span></div><div class="deploy-orbit" id="deployOrbit"><span id="deployPercent">WAIT</span></div><div class="deploy-steps"><div class="deploy-step active" id="deployStepLink"><b>01</b><span>LINK</span><small>Request sent</small></div><div class="deploy-step" id="deployStepProvider"><b>02</b><span>BOTS</span><small>Provider work</small></div><div class="deploy-step" id="deployStepResult"><b>03</b><span>ONLINE</span><small>Live status</small></div></div><div class="deploy-bot-grid" id="deployBotGrid"><span>B1 · WAIT</span><span>B2 · WAIT</span><span>B3 · WAIT</span><span>B4 · WAIT</span></div><div class="deploy-progress-title" id="deployProgressText">Waiting for provider confirmation…</div><div class="deploy-progress-track"><span></span></div><div class="notice deploy-result-notice" id="deployResultNotice">No bot is marked READY or ONLINE until the provider confirms it.</div><div class="deploy-meta"><div><small>REGION</small><b id="deployRegion">—</b></div><div><small>GUILD ID</small><b id="deployGuildId">—</b></div><div><small>READY</small><b id="deployReady">— / 4</b></div></div><div class="muted" style="display:flex;justify-content:space-between;gap:8px"><span>Server limit</span><b>4 Bots Max</b></div><button type="button" id="deployDone" class="deploy-action hidden" style="margin-top:15px">Done</button></div></div><style>
+html.theme-light .deploy-modal{background:#fff;color:#17181c;border-color:#dfd9ce}
+html.theme-light .deploy-close{color:#4c4a50}
+html.theme-light .deploy-step{background:#faf9f6;border-color:#e2ded7}
+html.theme-light .deploy-step span{color:#24242a}
+html.theme-light .deploy-bot-grid span{background:#f5f2ec;color:#746f78}
+html.theme-light .deploy-meta>div{background:#f7f6f3;border-color:#e5e1da;color:#29282e}
+html.theme-light .deploy-progress-track{background:#e7e3db}
+.deploy-orbit.accepted{animation:none;border-color:#c28a2c;color:#9c6819}
+.deploy-modal.finished .deploy-progress-track span{animation:none;width:100%;transform:none}
+</style>
+<script>
+let deployTimerHandle=null,deployStartedAt=0;
+function updateDeployTimer(){if(!deployStartedAt)return;const seconds=Math.floor((Date.now()-deployStartedAt)/1000);document.getElementById("deployTimer").textContent="◷ "+String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");}
+function setDeployStage(stage,message){const ids=["deployStepLink","deployStepProvider","deployStepResult"];ids.forEach((id,i)=>{const el=document.getElementById(id);el.classList.toggle("active",i===stage);el.classList.toggle("done",i<stage);});document.getElementById("deployProgressText").textContent=message;document.getElementById("deployPercent").textContent="WAIT";}
+function openDeployProgress(count,guildId,region){const modal=document.getElementById("deployProgress"),panel=modal.querySelector(".deploy-modal");modal.classList.remove("hidden");panel.classList.remove("finished");document.getElementById("deployOrbit").className="deploy-orbit";document.getElementById("deployDone").classList.add("hidden");document.getElementById("deployTitle");document.getElementById("deployProgressTitle").textContent="Deploying your squad…";document.getElementById("deployResultNotice").className="notice deploy-result-notice";document.getElementById("deployResultNotice").textContent="Waiting for the provider. Individual bot states will only appear if the provider returns them.";document.getElementById("deployBotGrid").innerHTML=[1,2,3,4].map(n=>"<span>B"+n+" · WAIT</span>").join("");document.getElementById("deployRegion").textContent=region;document.getElementById("deployGuildId").textContent=guildId;document.getElementById("deployReady").textContent="— / 4";setDeployStage(0,"Sending the real launch request…");deployStartedAt=Date.now();updateDeployTimer();clearInterval(deployTimerHandle);deployTimerHandle=setInterval(updateDeployTimer,1000);}
+function finishDeployProgress(ok,message,ticket,count){clearInterval(deployTimerHandle);const panel=document.querySelector("#deployProgress .deploy-modal");panel.classList.add("finished");document.getElementById("deployOrbit").className="deploy-orbit "+(ok?"accepted":"failed");document.getElementById("deployPercent").textContent=ok?"✓":"!";document.getElementById("deployProgressTitle").textContent=ok?"Request accepted":"Deployment request failed";setDeployStage(1,ok?"Provider accepted the request; online status is not confirmed.":"The provider did not accept the request.");document.getElementById("deployResultNotice").className="notice deploy-result-notice "+(ok?"good":"bad");document.getElementById("deployResultNotice").textContent=message+(ticket?" · Ticket: "+ticket:"");document.getElementById("deployBotGrid").innerHTML=[1,2,3,4].map(n=>"<span>B"+n+" · "+(ok?"UNCONFIRMED":"FAILED")+"</span>").join("");document.getElementById("deployReady").textContent="— / 4";document.getElementById("deployDone").classList.remove("hidden");}
+function closeDeployProgress(){document.getElementById("deployProgress").classList.add("hidden");clearInterval(deployTimerHandle);}
+document.getElementById("closeDeployProgress").onclick=closeDeployProgress;
+document.getElementById("deployDone").onclick=closeDeployProgress;
+document.getElementById("deployProgress").addEventListener("click",e=>{if(e.target===document.getElementById("deployProgress")&&!document.getElementById("deployDone").classList.contains("hidden"))closeDeployProgress();});
+document.getElementById("launchForm").onsubmit=async function(e){e.preventDefault();const count=Number(document.getElementById("botCount").value),guildId=document.getElementById("guildId").value.trim(),region=document.getElementById("region").value;document.getElementById("launchBtn").disabled=true;openDeployProgress(count,guildId,region);msg("launchMessage","অনুরোধ যাচাই করা হচ্ছে…");try{setDeployStage(1,"Waiting for the real provider response…");const d=await api("/api/launch",{method:"POST",body:JSON.stringify({guild_id:guildId,region,count})});finishDeployProgress(true,"Provider request accepted. No per-bot READY or ONLINE status was returned.",d.ticket,count);msg("launchMessage","Provider request accepted. Live bot status was not returned.","good");document.getElementById("guildId").value="";await showApp();}catch(err){finishDeployProgress(false,err.message,err.requestId?"Request #"+err.requestId:"",count);msg("launchMessage",err.message,"bad");try{const p=await api("/api/me");document.getElementById("balance").innerHTML=Number(p.user.credits).toLocaleString()+" <small>credits</small>";await ledger();await loadLaunchHistory();}catch(e){}}finally{document.getElementById("launchBtn").disabled=false;}};
 </script></body></html>
