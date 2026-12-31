@@ -1,166 +1,48 @@
-const express = require("express");
-const path = require("path");
-const crypto = require("crypto");
-const { Pool } = require("pg");
-
-const app = express();
-const PORT = process.env.PORT || 10000;
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-const SESSION_SECRET = process.env.SESSION_SECRET;
-const DATABASE_URL = process.env.DATABASE_URL;
-
-app.disable("x-powered-by");
-app.use(express.json({ limit: "100kb" }));
-app.use(express.static(path.join(__dirname, "public"), { index: false }));
-
-const pool = DATABASE_URL ? new Pool({
-  connectionString: DATABASE_URL,
-  ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
-  max: 5,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000
-}) : null;
-
-let dbReady = false;
-async function initializeDatabase() {
-  if (!pool) return;
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS managed_services (
-      id BIGSERIAL PRIMARY KEY,
-      name VARCHAR(60) NOT NULL,
-      active BOOLEAN NOT NULL DEFAULT TRUE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  dbReady = true;
-}
-
-function safeEqual(a, b) {
-  const aa = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
-}
-function sign(value) {
-  return crypto.createHmac("sha256", SESSION_SECRET).update(value).digest("hex");
-}
-function makeToken(username) {
-  const payload = Buffer.from(JSON.stringify({ sub: username, exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
-  return payload + "." + sign(payload);
-}
-function requireAuth(req, res, next) {
-  if (!SESSION_SECRET || !ADMIN_USERNAME || !ADMIN_PASSWORD) {
-    return res.status(503).json({ error: "Admin authentication is not configured on the server." });
-  }
-  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const parts = token.split(".");
-  if (parts.length !== 2 || !safeEqual(sign(parts[0]), parts[1])) {
-    return res.status(401).json({ error: "Please sign in again." });
-  }
-  try {
-    const payload = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
-    if (payload.sub !== ADMIN_USERNAME || payload.exp < Date.now()) throw new Error("expired");
-    req.admin = payload.sub;
-    next();
-  } catch {
-    return res.status(401).json({ error: "Session expired. Please sign in again." });
-  }
-}
-
-app.get("/api/health", (_req, res) => {
-  res.status(200).json({
-    status: dbReady ? "ok" : "not_ready",
-    app: "GTR GLORY MANAGEMENT",
-    database: dbReady ? "connected" : (DATABASE_URL ? "connecting_or_unavailable" : "not_configured"),
-    authentication: Boolean(ADMIN_USERNAME && ADMIN_PASSWORD && SESSION_SECRET)
-  });
-});
-
-app.post("/api/login", (req, res) => {
-  if (!ADMIN_USERNAME || !ADMIN_PASSWORD || !SESSION_SECRET) {
-    return res.status(503).json({ error: "Admin login is not configured yet." });
-  }
-  const { username, password } = req.body || {};
-  if (!safeEqual(username || "", ADMIN_USERNAME) || !safeEqual(password || "", ADMIN_PASSWORD)) {
-    return res.status(401).json({ error: "Invalid username or password." });
-  }
-  res.json({ token: makeToken(ADMIN_USERNAME), expiresIn: 43200 });
-});
-
-app.get("/api/services", requireAuth, async (_req, res) => {
-  try {
-    if (!dbReady) return res.status(503).json({ error: "Database is not ready." });
-    const result = await pool.query("SELECT id, name, active, created_at, updated_at FROM managed_services ORDER BY id DESC");
-    res.json({ services: result.rows });
-  } catch (error) {
-    console.error("List services failed:", error.message);
-    res.status(500).json({ error: "Could not load services." });
-  }
-});
-
-app.post("/api/services", requireAuth, async (req, res) => {
-  try {
-    if (!dbReady) return res.status(503).json({ error: "Database is not ready." });
-    const name = String((req.body || {}).name || "").trim();
-    if (!name || name.length > 60) return res.status(400).json({ error: "Name must contain 1–60 characters." });
-    const result = await pool.query(
-      "INSERT INTO managed_services(name) VALUES($1) RETURNING id, name, active, created_at, updated_at",
-      [name]
-    );
-    res.status(201).json({ service: result.rows[0] });
-  } catch (error) {
-    console.error("Create service failed:", error.message);
-    res.status(500).json({ error: "Could not create service." });
-  }
-});
-
-app.patch("/api/services/:id", requireAuth, async (req, res) => {
-  try {
-    if (!dbReady) return res.status(503).json({ error: "Database is not ready." });
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1 || typeof (req.body || {}).active !== "boolean") {
-      return res.status(400).json({ error: "A valid service ID and active value are required." });
-    }
-    const result = await pool.query(
-      "UPDATE managed_services SET active=$1, updated_at=NOW() WHERE id=$2 RETURNING id, name, active, created_at, updated_at",
-      [req.body.active, id]
-    );
-    if (!result.rowCount) return res.status(404).json({ error: "Service not found." });
-    res.json({ service: result.rows[0] });
-  } catch (error) {
-    console.error("Update service failed:", error.message);
-    res.status(500).json({ error: "Could not update service." });
-  }
-});
-
-app.delete("/api/services/:id", requireAuth, async (req, res) => {
-  try {
-    if (!dbReady) return res.status(503).json({ error: "Database is not ready." });
-    const id = Number(req.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Invalid service ID." });
-    const result = await pool.query("DELETE FROM managed_services WHERE id=$1 RETURNING id", [id]);
-    if (!result.rowCount) return res.status(404).json({ error: "Service not found." });
-    res.json({ deleted: true });
-  } catch (error) {
-    console.error("Delete service failed:", error.message);
-    res.status(500).json({ error: "Could not delete service." });
-  }
-});
-
-app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
-
-app.listen(PORT, "0.0.0.0", async () => {
-  console.log("GTR GLORY MANAGEMENT listening on " + PORT);
-  if (!pool) {
-    console.error("DATABASE_URL is not configured.");
-    return;
-  }
-  try {
-    await initializeDatabase();
-    console.log("PostgreSQL schema ready.");
-  } catch (error) {
-    dbReady = false;
-    console.error("Database initialization failed:", error.message);
-  }
-});
+const express=require("express");
+const path=require("path");
+const crypto=require("crypto");
+const {Pool}=require("pg");
+const app=express();
+const PORT=process.env.PORT||10000;
+const ADMIN_USERNAME=process.env.ADMIN_USERNAME||"";
+const ADMIN_PASSWORD=process.env.ADMIN_PASSWORD||"";
+const SECRET=process.env.SESSION_SECRET||"";
+const DATABASE_URL=process.env.DATABASE_URL||"";
+const API_BASE=(process.env.GUILD_API_BASE||"").replace(/\/+$/,"");
+const API_KEY=process.env.GUILD_API_KEY||"";
+const CREDIT_PER_BOT=Math.max(1,Number.parseInt(process.env.CREDIT_PER_BOT||"10",10)||10);
+const STARTING_CREDITS=Math.max(0,Number.parseInt(process.env.STARTING_CREDITS||"100",10)||0);
+app.disable("x-powered-by");app.use(express.json({limit:"100kb"}));app.use(express.static(path.join(__dirname,"public"),{index:false}));
+const pool=DATABASE_URL?new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==="disable"?false:{rejectUnauthorized:false},max:5,connectionTimeoutMillis:10000}):null;
+let dbReady=false;
+async function initDb(){if(!pool)return;await pool.query(\`
+CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,username VARCHAR(24) UNIQUE NOT NULL,password_hash TEXT NOT NULL,credits INTEGER NOT NULL DEFAULT 100 CHECK(credits>=0),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS credit_ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,amount INTEGER NOT NULL,reason VARCHAR(120) NOT NULL,balance_before INTEGER NOT NULL,balance_after INTEGER NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE INDEX IF NOT EXISTS credit_ledger_user_created_idx ON credit_ledger(user_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS launch_requests(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,guild_id VARCHAR(12) NOT NULL,region VARCHAR(3) NOT NULL,bot_count SMALLINT NOT NULL,status VARCHAR(20) NOT NULL,ticket TEXT,error_code VARCHAR(80),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS managed_services(id BIGSERIAL PRIMARY KEY,name VARCHAR(60) NOT NULL,active BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())\`);dbReady=true}
+function safeEqual(a,b){const x=Buffer.from(String(a??"")),y=Buffer.from(String(b??""));return x.length===y.length&&crypto.timingSafeEqual(x,y)}
+function sign(v){if(!SECRET)throw Error("SESSION_SECRET is not configured");return crypto.createHmac("sha256",SECRET).update(v).digest("hex")}
+function tokenFor(data){const body=Buffer.from(JSON.stringify({...data,exp:Date.now()+43200000})).toString("base64url");return body+"."+sign(body)}
+function readToken(req){const p=(req.headers.authorization||"").replace(/^Bearer\s+/i,"").split(".");if(p.length!==2||!SECRET||!safeEqual(sign(p[0]),p[1]))return null;try{const d=JSON.parse(Buffer.from(p[0],"base64url").toString());return d.exp>=Date.now()?d:null}catch{return null}}
+function userAuth(req,res,next){const t=readToken(req);if(!t||t.role!=="user"||!Number.isSafeInteger(Number(t.sub)))return res.status(401).json({error:"সেশন শেষ হয়েছে। আবার লগইন করুন।"});req.userId=Number(t.sub);next()}
+function adminAuth(req,res,next){if(!ADMIN_USERNAME||!ADMIN_PASSWORD||!SECRET)return res.status(503).json({error:"Admin login is not configured."});const t=readToken(req);if(!t||t.role!=="admin"||t.sub!==ADMIN_USERNAME)return res.status(401).json({error:"Please sign in again."});next()}
+function database(req,res,next){if(!dbReady)return res.status(503).json({error:"Database is not connected yet. Please try again later."});next()}
+function hash(p){const salt=crypto.randomBytes(16).toString("hex");return salt+":"+crypto.scryptSync(p,salt,64).toString("hex")}
+function verify(p,h){const a=String(h||"").split(":");if(a.length!==2)return false;return safeEqual(crypto.scryptSync(p,a[0],64).toString("hex"),a[1])}
+app.get("/api/health",(_q,r)=>r.json({status:dbReady?"ok":"not_ready",app:"GTR GLORY",database:dbReady?"connected":(DATABASE_URL?"connecting_or_unavailable":"not_configured"),guildApi:!!(API_BASE&&API_KEY),creditPerBot:CREDIT_PER_BOT}));
+app.post("/api/register",database,async(q,r)=>{const username=String(q.body?.username||"").trim(),password=String(q.body?.password||"");if(!/^[a-zA-Z0-9_]{3,24}$/.test(username))return r.status(400).json({error:"ইউজারনেম ৩–২৪ অক্ষর; ইংরেজি অক্ষর, সংখ্যা ও _ ব্যবহার করুন।"});if(password.length<8||password.length>128)return r.status(400).json({error:"পাসওয়ার্ড ৮–১২৮ অক্ষরের হতে হবে।"});const c=await pool.connect();try{await c.query("BEGIN");const x=await c.query("INSERT INTO users(username,password_hash,credits) VALUES($1,$2,$3) RETURNING id,username,credits,created_at",[username,hash(password),STARTING_CREDITS]);const u=x.rows[0];if(STARTING_CREDITS)await c.query("INSERT INTO credit_ledger(user_id,amount,reason,balance_before,balance_after) VALUES($1,$2,'Welcome credits',0,$2)",[u.id,STARTING_CREDITS]);await c.query("COMMIT");r.status(201).json({token:tokenFor({sub:Number(u.id),role:"user"}),user:u})}catch(e){await c.query("ROLLBACK");if(e.code==="23505")return r.status(409).json({error:"এই ইউজারনেমটি আগে থেকেই আছে।"});console.error("Register:",e.message);r.status(500).json({error:"অ্যাকাউন্ট তৈরি করা যায়নি।"})}finally{c.release()}});
+app.post("/api/user-login",database,async(q,r)=>{try{const x=await pool.query("SELECT id,username,password_hash,credits,created_at FROM users WHERE username=$1",[String(q.body?.username||"").trim()]);const u=x.rows[0];if(!u||!verify(String(q.body?.password||""),u.password_hash))return r.status(401).json({error:"ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।"});r.json({token:tokenFor({sub:Number(u.id),role:"user"}),user:{id:Number(u.id),username:u.username,credits:u.credits,created_at:u.created_at}})}catch(e){console.error("Login:",e.message);r.status(500).json({error:"লগইন করা যায়নি।"})}});
+app.get("/api/me",userAuth,database,async(q,r)=>{const x=await pool.query("SELECT id,username,credits,created_at FROM users WHERE id=$1",[q.userId]);if(!x.rowCount)return r.status(401).json({error:"অ্যাকাউন্ট পাওয়া যায়নি।"});r.json({user:x.rows[0]})});
+app.get("/api/ledger",userAuth,database,async(q,r)=>{const x=await pool.query("SELECT id,amount,reason,balance_before,balance_after,created_at FROM credit_ledger WHERE user_id=$1 ORDER BY id DESC LIMIT 100",[q.userId]);r.json({transactions:x.rows})});
+app.post("/api/launch",userAuth,database,async(q,r)=>{const guild=String(q.body?.guild_id||"").trim(),region=String(q.body?.region||"").toUpperCase(),count=Number(q.body?.count);if(!/^\d{8,12}$/.test(guild))return r.status(400).json({error:"Guild ID অবশ্যই ৮–১২ সংখ্যার হতে হবে।"});if(!["IND","PK","BD"].includes(region))return r.status(400).json({error:"Region সঠিক নয়।"});if(![4,5].includes(count))return r.status(400).json({error:"৪ অথবা ৫টি Bot নির্বাচন করুন।"});if(!API_BASE||!API_KEY)return r.status(503).json({error:"Guild Glory API server-এ সংযুক্ত হয়নি। কোনো Credit কাটা হয়নি।"});const cost=count*CREDIT_PER_BOT;let job;const c=await pool.connect();try{await c.query("BEGIN");const u=await c.query("SELECT credits FROM users WHERE id=$1 FOR UPDATE",[q.userId]);if(!u.rowCount){await c.query("ROLLBACK");return r.status(404).json({error:"User not found."})}const before=u.rows[0].credits;if(before<cost){await c.query("ROLLBACK");return r.status(402).json({error:"পর্যাপ্ত Credit নেই। প্রয়োজন "+cost+", আপনার আছে "+before+"।",required:cost,available:before})}const after=before-cost;await c.query("UPDATE users SET credits=$1 WHERE id=$2",[after,q.userId]);await c.query("INSERT INTO credit_ledger(user_id,amount,reason,balance_before,balance_after) VALUES($1,$2,$3,$4,$5)",[q.userId,-cost,"Guild launch request ("+count+" bots)",before,after]);job=await c.query("INSERT INTO launch_requests(user_id,guild_id,region,bot_count,status) VALUES($1,$2,$3,$4,'processing') RETURNING id",[q.userId,guild,region,count]);await c.query("COMMIT")}catch(e){await c.query("ROLLBACK");console.error("Debit:",e.message);return r.status(500).json({error:"Credit transaction সম্পন্ন হয়নি।"})}finally{c.release()}
+try{const response=await fetch(API_BASE+"/launch",{method:"POST",headers:{Authorization:"Bearer "+API_KEY,"Content-Type":"application/json"},body:JSON.stringify({guild_id:guild,region,count}),signal:AbortSignal.timeout(20000)});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error("GUILD_API_HTTP_"+response.status);const ticket=data.ticket==null?null:String(data.ticket).slice(0,200);await pool.query("UPDATE launch_requests SET status='success',ticket=$1 WHERE id=$2",[ticket,job.rows[0].id]);return r.json({success:true,ticket,creditsDeducted:cost,requestId:job.rows[0].id})}catch(e){const c2=await pool.connect();try{await c2.query("BEGIN");const u=await c2.query("SELECT credits FROM users WHERE id=$1 FOR UPDATE",[q.userId]);if(u.rowCount){const before=u.rows[0].credits,after=before+cost;await c2.query("UPDATE users SET credits=$1 WHERE id=$2",[after,q.userId]);await c2.query("INSERT INTO credit_ledger(user_id,amount,reason,balance_before,balance_after) VALUES($1,$2,$3,$4,$5)",[q.userId,cost,"Refund for failed launch #"+job.rows[0].id,before,after])}await c2.query("UPDATE launch_requests SET status='failed',error_code=$1 WHERE id=$2",[String(e.message||"API_ERROR").slice(0,80),job.rows[0].id]);await c2.query("COMMIT")}catch(re){await c2.query("ROLLBACK");console.error("CRITICAL refund failed:",re.message)}finally{c2.release()}console.error("Guild API:",e.message);return r.status(502).json({error:"Guild Glory API request ব্যর্থ হয়েছে। Credit refund যাচাই করুন।",requestId:job.rows[0].id})}});
+app.post("/api/login",(q,r)=>{if(!ADMIN_USERNAME||!ADMIN_PASSWORD||!SECRET)return r.status(503).json({error:"Admin login is not configured."});if(!safeEqual(q.body?.username,ADMIN_USERNAME)||!safeEqual(q.body?.password,ADMIN_PASSWORD))return r.status(401).json({error:"Invalid username or password."});r.json({token:tokenFor({sub:ADMIN_USERNAME,role:"admin"}),expiresIn:43200})});
+app.get("/api/admin/users",adminAuth,database,async(_q,r)=>{const x=await pool.query("SELECT id,username,credits,created_at FROM users ORDER BY id DESC LIMIT 500");r.json({users:x.rows})});
+app.post("/api/admin/users/:id/credits",adminAuth,database,async(q,r)=>{const id=Number(q.params.id),amount=Number(q.body?.amount),reason=String(q.body?.reason||"Admin credit adjustment").slice(0,120);if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(amount)||!amount||Math.abs(amount)>1000000)return r.status(400).json({error:"Invalid user ID or amount."});const c=await pool.connect();try{await c.query("BEGIN");const x=await c.query("SELECT credits FROM users WHERE id=$1 FOR UPDATE",[id]);if(!x.rowCount){await c.query("ROLLBACK");return r.status(404).json({error:"User not found."})}const before=x.rows[0].credits,after=before+amount;if(after<0){await c.query("ROLLBACK");return r.status(400).json({error:"Credit balance cannot be negative."})}await c.query("UPDATE users SET credits=$1 WHERE id=$2",[after,id]);await c.query("INSERT INTO credit_ledger(user_id,amount,reason,balance_before,balance_after) VALUES($1,$2,$3,$4,$5)",[id,amount,reason,before,after]);await c.query("COMMIT");r.json({userId:id,credits:after})}catch(e){await c.query("ROLLBACK");console.error("Credit update:",e.message);r.status(500).json({error:"Could not adjust credits."})}finally{c.release()}});
+app.get("/api/services",adminAuth,database,async(_q,r)=>{const x=await pool.query("SELECT id,name,active,created_at,updated_at FROM managed_services ORDER BY id DESC");r.json({services:x.rows})});
+app.post("/api/services",adminAuth,database,async(q,r)=>{const name=String(q.body?.name||"").trim();if(!name||name.length>60)return r.status(400).json({error:"Name must contain 1–60 characters."});const x=await pool.query("INSERT INTO managed_services(name) VALUES($1) RETURNING *",[name]);r.status(201).json({service:x.rows[0]})});
+app.patch("/api/services/:id",adminAuth,database,async(q,r)=>{const id=Number(q.params.id);if(!Number.isSafeInteger(id)||id<1||typeof q.body?.active!=="boolean")return r.status(400).json({error:"Invalid service ID or active value."});const x=await pool.query("UPDATE managed_services SET active=$1,updated_at=NOW() WHERE id=$2 RETURNING *",[q.body.active,id]);if(!x.rowCount)return r.status(404).json({error:"Service not found."});r.json({service:x.rows[0]})});
+app.delete("/api/services/:id",adminAuth,database,async(q,r)=>{const id=Number(q.params.id);if(!Number.isSafeInteger(id)||id<1)return r.status(400).json({error:"Invalid ID."});const x=await pool.query("DELETE FROM managed_services WHERE id=$1 RETURNING id",[id]);if(!x.rowCount)return r.status(404).json({error:"Service not found."});r.json({deleted:true})});
+app.get("*",(_q,r)=>r.sendFile(path.join(__dirname,"public","index.html")));
+app.listen(PORT,"0.0.0.0",async()=>{console.log("GTR GLORY listening on "+PORT);if(!pool){console.error("DATABASE_URL is not configured.");return}try{await initDb();console.log("PostgreSQL schema ready.")}catch(e){dbReady=false;console.error("Database initialization failed:",e.message)}});
