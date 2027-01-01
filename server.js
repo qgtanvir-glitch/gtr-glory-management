@@ -25,13 +25,20 @@ app.use((req,res,next)=>{
 });
 app.use(express.json({limit:"100kb"}));
 const rateBuckets=new Map();
+let rateCleanupCounter=0;
 function rateLimit({windowMs=15*60*1000,max=10}={}){
   return (req,res,next)=>{
     const now=Date.now(),key=(req.ip||req.socket.remoteAddress||"unknown")+":"+req.path;
+    if(++rateCleanupCounter%256===0){
+      for(const [bucketKey,bucket] of rateBuckets){if(bucket.expiresAt<=now)rateBuckets.delete(bucketKey);}
+    }
     let b=rateBuckets.get(key);
-    if(!b||now-b.start>=windowMs){b={start:now,count:0};rateBuckets.set(key,b);}
+    if(!b||now>=b.expiresAt){
+      if(rateBuckets.size>=20000)return res.status(503).json({error:"সার্ভার ব্যস্ত। কিছুক্ষণ পর আবার চেষ্টা করুন।"});
+      b={start:now,count:0,expiresAt:now+windowMs};rateBuckets.set(key,b);
+    }
     b.count++;
-    if(b.count>max){res.setHeader("Retry-After",String(Math.ceil((windowMs-(now-b.start))/1000)));return res.status(429).json({error:"অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"});}
+    if(b.count>max){res.setHeader("Retry-After",String(Math.ceil((b.expiresAt-now)/1000)));return res.status(429).json({error:"অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"});}
     next();
   };
 }
@@ -77,7 +84,7 @@ app.get("/api/account/profile",userAuth,database,async(q,r)=>{
   try{const x=await pool.query("SELECT id,username,credits,created_at,is_banned FROM users WHERE id=$1",[q.userId]);if(!x.rowCount)return r.status(404).json({error:"অ্যাকাউন্ট পাওয়া যায়নি।"});r.json({profile:x.rows[0]})}
   catch(e){console.error("Profile read:",e.message);r.status(500).json({error:"প্রোফাইল লোড করা যায়নি।"})}
 });
-app.post("/api/account/change-password",userAuth,database,async(q,r)=>{
+app.post("/api/account/change-password",authRateLimit,userAuth,database,async(q,r)=>{
   const current=String(q.body?.current_password||""),next=String(q.body?.new_password||"");
   if(current.length>128||next.length<8||next.length>128)return r.status(400).json({error:"নতুন পাসওয়ার্ড ৮–১২৮ অক্ষরের হতে হবে।"});
   try{
