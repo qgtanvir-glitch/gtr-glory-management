@@ -2,7 +2,7 @@ const fs=require("fs");
 const vm=require("vm");
 for(const file of ["public/index.html","public/admin.html"]){
   const html=fs.readFileSync(file,"utf8");
-  const blocks=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+  const blocks=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
   for(let i=0;i<blocks.length;i++){
     const source=blocks[i][1].trim();
     if(!source)continue;
