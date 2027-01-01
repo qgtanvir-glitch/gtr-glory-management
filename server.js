@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS support_replies(id BIGSERIAL PRIMARY KEY,ticket_id BI
 CREATE INDEX IF NOT EXISTS support_tickets_user_idx ON support_tickets(user_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS support_replies_ticket_idx ON support_replies(ticket_id,id);
 CREATE TABLE IF NOT EXISTS audit_logs(id BIGSERIAL PRIMARY KEY,actor VARCHAR(80) NOT NULL,action VARCHAR(80) NOT NULL,target_type VARCHAR(40),target_id TEXT,details JSONB NOT NULL DEFAULT '{}'::jsonb,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS guild_profiles(guild_id VARCHAR(12) NOT NULL,region VARCHAR(3) NOT NULL,guild_name VARCHAR(80) NOT NULL,owner_name VARCHAR(80),member_count SMALLINT NOT NULL DEFAULT 0 CHECK(member_count BETWEEN 0 AND 200),source_note VARCHAR(300) NOT NULL,verified_by VARCHAR(80) NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(guild_id,region));
+CREATE TABLE IF NOT EXISTS guild_glory_records(id BIGSERIAL PRIMARY KEY,guild_id VARCHAR(12) NOT NULL,region VARCHAR(3) NOT NULL,source_ref VARCHAR(100) NOT NULL,glory_earned INTEGER NOT NULL CHECK(glory_earned BETWEEN 0 AND 10000000),match_date DATE NOT NULL,source_note VARCHAR(300) NOT NULL,verified_by VARCHAR(80) NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(guild_id,region,source_ref));
+CREATE INDEX IF NOT EXISTS guild_glory_records_lookup_idx ON guild_glory_records(guild_id,region,match_date DESC);
 `);dbReady=true}
 function safeEqual(a,b){const x=Buffer.from(String(a??"")),y=Buffer.from(String(b??""));return x.length===y.length&&crypto.timingSafeEqual(x,y)}
 function sign(v){if(!SECRET)throw Error("SESSION_SECRET is not configured");return crypto.createHmac("sha256",SECRET).update(v).digest("hex")}
