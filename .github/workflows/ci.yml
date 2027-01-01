@@ -9,9 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download source archive
+        env:
+          SOURCE_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          SOURCE_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
         run: |
           mkdir -p source
-          curl -fsSL "https://api.github.com/repos/qgtanvir-glitch/gtr-glory-management/tarball/rebuild/full-platform-v1" | tar -xz --strip-components=1 -C source
+          curl -fsSL "https://api.github.com/repos/${SOURCE_REPOSITORY}/tarball/${SOURCE_REF}" | tar -xz --strip-components=1 -C source
       - uses: actions/setup-node@v4
         with:
           node-version: 20
