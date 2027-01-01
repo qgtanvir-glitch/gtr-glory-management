@@ -8,11 +8,16 @@ jobs:
   syntax:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: rebuild/full-platform-v1
+      - name: Download source archive
+        run: |
+          mkdir -p source
+          curl -fsSL "https://api.github.com/repos/qgtanvir-glitch/gtr-glory-management/tarball/rebuild/full-platform-v1" | tar -xz --strip-components=1 -C source
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
-      - run: npm run check
+      - name: Install dependencies
+        working-directory: source
+        run: npm install
+      - name: Run syntax checks
+        working-directory: source
+        run: npm run check
